@@ -138,10 +138,12 @@
       this.bar = el('div', { class: 'reader-bar' }, this.prevBtn, this.select, this.nextBtn,
         el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Letra más pequeña', onclick: () => this.setSize(-1) }, 'A−'),
         el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Letra más grande', onclick: () => this.setSize(1) }, 'A+'),
+        (this.toc = LT.makeToc(this, () => this.tocItems())).btn,
         this.aspectBtn = el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Interlineado y ancho', 'aria-expanded': 'false', onclick: () => this.toggleAspect() }, 'Aa'));
       this.root = el('div', { class: 'reader reader--epub' }, this.scroll, this.bar);
       this.aspect = this.buildAspect();
       this.root.insertBefore(this.aspect, this.bar);
+      this.root.insertBefore(this.toc.box, this.bar);
       this.contentEl = this.article;
       let fs = 18;
       try { fs = parseInt(localStorage.getItem('lt-fs'), 10) || 18; } catch (e) { /* sin almacenamiento */ }
@@ -149,6 +151,12 @@
       this.root.style.setProperty('--epub-fs', fs + 'px');
       this.onScroll = LT.debounce(() => this.opts.onChange(this.pos()), 400);
       this.scroll.addEventListener('scroll', this.onScroll, { passive: true });
+    }
+
+    tocItems() {
+      const counts = new Map();
+      LT.store.notesOf(this.book.id).forEach((x) => { if (x.loc) counts.set(x.loc.n, (counts.get(x.loc.n) || 0) + 1); });
+      return this.chapters.map((c, i) => ({ title: c.title, n: i + 1, level: 0, count: counts.get(i + 1) || 0 }));
     }
 
     buildAspect() {
@@ -175,6 +183,7 @@
 
     toggleAspect() {
       const show = this.aspect.hidden;
+      if (show) this.toc.close();
       this.aspect.hidden = !show;
       this.aspectBtn.setAttribute('aria-expanded', String(show));
     }

@@ -83,6 +83,7 @@
     shuffle: 'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
     search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-4.5-4.5',
     gear: 'M5 12m-1 0a1 1 0 102 0a1 1 0 10-2 0M12 12m-1 0a1 1 0 102 0a1 1 0 10-2 0M19 12m-1 0a1 1 0 102 0a1 1 0 10-2 0',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     sync: 'M21 12a9 9 0 01-15.5 6.2L3 16M3 12a9 9 0 0115.5-6.2L21 8M21 3v5h-5M3 21v-5h5',
     book: 'M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2V5zM4 20a2 2 0 002 2h13v-4'
   };
@@ -184,6 +185,34 @@
       }
     })(parent, frag);
     return frag;
+  };
+  /* Índice: lista de capítulos/secciones sobre el lector. items: [{title, n, level, count}] */
+  LT.makeToc = (reader, getItems) => {
+    const el = LT.el;
+    const box = el('div', { class: 'toc', hidden: true, role: 'dialog', 'aria-label': 'Índice' });
+    const btn = el('button', { class: 'ib', type: 'button', 'aria-label': 'Índice', 'aria-expanded': 'false', onclick: () => toggle() }, LT.icon('list', 20));
+    const close = () => { box.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    function render() {
+      const items = getItems();
+      const cur = reader.n;
+      let active = -1;
+      items.forEach((it, i) => { if (it.n <= cur) active = i; });
+      if (!items.length) { box.replaceChildren(el('p', { class: 'toc-empty', text: 'Este libro no tiene índice.' })); return; }
+      const list = el('ol', { class: 'toc-list' }, ...items.map((it, i) => el('li', {},
+        el('button', { type: 'button', class: 'toc-item' + (i === active ? ' on' : ''), style: 'padding-left:' + (12 + (it.level || 0) * 16) + 'px', onclick: () => { close(); reader.goTo(it.n); } },
+          el('span', { class: 'toc-t', text: it.title }),
+          it.count ? el('span', { class: 'toc-c', text: String(it.count) }) : null))));
+      box.replaceChildren(el('div', { class: 'toc-h' }, el('strong', { text: 'Índice' }), el('button', { class: 'ib', type: 'button', 'aria-label': 'Cerrar índice', onclick: close }, LT.icon('close', 18))), list);
+      const on = list.querySelector('.on');
+      if (on) requestAnimationFrame(() => on.scrollIntoView({ block: 'center' }));
+    }
+    function toggle() {
+      const show = box.hidden;
+      if (show) { render(); }
+      box.hidden = !show;
+      btn.setAttribute('aria-expanded', String(show));
+    }
+    return { box, btn, close };
   };
   LT.blobOnly = (src, n) => { const id = n && n.getAttribute('data-blob'); return id && /^[A-Za-z0-9]+$/.test(id) ? id : null; };
 })();

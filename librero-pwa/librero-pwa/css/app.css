@@ -199,3 +199,15 @@ textarea{resize:vertical;line-height:1.45}
 .aspect .seg:last-child{margin-bottom:0}
 .aspect .seg button{flex:1;min-height:38px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:500 .85rem var(--font-ui);cursor:pointer}
 .aspect .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+
+/* Índice */
+.toc{position:absolute;left:8px;right:8px;bottom:56px;z-index:6;max-width:420px;max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.25);overflow:hidden}
+.toc[hidden]{display:none}
+.toc-h{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 6px 14px;border-bottom:1px solid var(--line);font:600 .95rem var(--font-ui)}
+.toc-list{list-style:none;margin:0;padding:4px 0;overflow-y:auto}
+.toc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;padding:8px 14px;border:0;background:transparent;color:var(--ink);font:400 .92rem/1.3 var(--font-ui);text-align:left;cursor:pointer}
+.toc-item:hover{background:var(--sunken)}
+.toc-item.on{background:var(--accent-weak);color:var(--accent);font-weight:600}
+.toc-c{flex:none;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--sunken);color:var(--muted);font:600 .75rem var(--font-ui);text-align:center}
+.toc-empty{margin:0;padding:16px;color:var(--muted);font:400 .9rem var(--font-ui)}
+.reader--pdf{position:relative}

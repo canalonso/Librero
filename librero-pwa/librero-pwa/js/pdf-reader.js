@@ -34,9 +34,10 @@
         el('label', { class: 'pg' }, 'Pág.', this.input, '/', this.totalEl),
         this.nextBtn,
         el('span', { class: 'grow' }),
+        (this.toc = LT.makeToc(this, () => this.outline || [])).btn,
         el('button', { class: 'ib', type: 'button', 'aria-label': 'Reducir', onclick: () => this.setZoom(this.zoom - 0.2) }, LT.icon('minus')),
         el('button', { class: 'ib', type: 'button', 'aria-label': 'Ampliar', onclick: () => this.setZoom(this.zoom + 0.2) }, LT.icon('plus')));
-      this.root = el('div', { class: 'reader reader--pdf' }, this.scroll, this.bar);
+      this.root = el('div', { class: 'reader reader--pdf' }, this.scroll, this.toc.box, this.bar);
       this.contentEl = this.wrap;
       this.ro = new ResizeObserver(() => {
         const w = this.scroll.clientWidth;
@@ -51,10 +52,33 @@
       const data = new Uint8Array(await blob.arrayBuffer());
       this.pdf = await pdfjs.getDocument({ data }).promise;
       this.total = this.pdf.numPages;
+      this.loadOutline();
       this.totalEl.textContent = this.total;
       this.input.max = this.total;
       this.ro.observe(this.scroll);
       await this.goTo(startN || 1, { force: true, silent: true });
+    }
+
+    async loadOutline() {
+      this.outline = [];
+      try {
+        const out = await this.pdf.getOutline();
+        const items = [];
+        const walk = async (list, level) => {
+          for (const o of list || []) {
+            let dest = o.dest;
+            if (typeof dest === 'string') dest = await this.pdf.getDestination(dest);
+            let n = null;
+            if (Array.isArray(dest) && dest[0] != null) {
+              try { n = typeof dest[0] === 'object' ? (await this.pdf.getPageIndex(dest[0])) + 1 : dest[0] + 1; } catch (e) { /* sin destino */ }
+            }
+            if (n && o.title && o.title.trim()) items.push({ title: o.title.trim(), n, level: Math.min(level, 3) });
+            await walk(o.items, level + 1);
+          }
+        };
+        await walk(out, 0);
+        this.outline = items;
+      } catch (e) { /* PDF sin índice */ }
     }
 
     setZoom(z) {
