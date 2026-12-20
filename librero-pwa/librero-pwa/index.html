@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libros troncales</title>
+<meta name="theme-color" content="#2e4a8c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Libros">
+<style>
+/* Plan: biblioteca en rejilla; libro en doble panel (texto | notas), deslizable en móvil. Tinta azul sobre papel gris verdoso, resaltador amarillo. */
+:root{--bg:#eef0ef;--surface:#fbfbfa;--sunken:#e3e7e5;--canvas:#d9dedc;--ink:#1a2027;--muted:#586470;--line:#d3d9d6;--accent:#2e4a8c;--on-accent:#fff;--accent-weak:#e1e8f6;--hl:rgba(242,208,75,.5);--ok:#2a7655;--ok-weak:#dbeee5;--danger:#b3342b;--spine-l:36%;--font-ui:"Hanken Grotesk",system-ui,sans-serif;--font-read:"Spectral",Georgia,serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151a;--surface:#1a1f26;--sunken:#0e1115;--canvas:#0e1115;--ink:#e8eaed;--muted:#98a2ae;--line:#2b323b;--accent:#93b2ff;--on-accent:#0f1830;--accent-weak:#1f2b47;--hl:rgba(212,170,40,.42);--ok:#6fcba0;--ok-weak:#1b3329;--danger:#ff8f86;--spine-l:58%;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151a;--surface:#1a1f26;--sunken:#0e1115;--canvas:#0e1115;--ink:#e8eaed;--muted:#98a2ae;--line:#2b323b;--accent:#93b2ff;--on-accent:#0f1830;--accent-weak:#1f2b47;--hl:rgba(212,170,40,.42);--ok:#6fcba0;--ok-weak:#1b3329;--danger:#ff8f86;--spine-l:58%;color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body{background:var(--bg)}
+</style>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app"><div class="boot">Abriendo tu biblioteca…</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/util.js"></script>
+<script src="js/store.js"></script>
+<script src="js/sync-ui.js"></script>
+<script src="js/pdf-reader.js"></script>
+<script src="js/epub.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/book.js"></script>
+<script src="js/app.js"></script>
+<script>
+if ("serviceWorker" in navigator) {
+  addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
