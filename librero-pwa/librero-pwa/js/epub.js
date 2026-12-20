@@ -159,6 +159,24 @@
       return this.chapters.map((c, i) => ({ title: c.title, n: i + 1, level: 0, count: counts.get(i + 1) || 0 }));
     }
 
+    fracAtRange(range) {
+      const max = this.scroll.scrollHeight - this.scroll.clientHeight;
+      if (max <= 0) return 0;
+      const y = range.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top + this.scroll.scrollTop;
+      return Math.round(Math.min(1, Math.max(0, y / max)) * 1000) / 1000;
+    }
+
+    goToMark(m) {
+      const n = m.n || 1;
+      if (n !== this.n) this.goTo(n, { frac: m.frac || 0 });
+      requestAnimationFrame(() => {
+        if (m.quote && LT.scrollToText(this.article, m.quote, this.scroll)) return;
+        const max = this.scroll.scrollHeight - this.scroll.clientHeight;
+        this.scroll.scrollTop = (m.frac || 0) * max;
+      });
+      requestAnimationFrame(() => requestAnimationFrame(() => this.opts.onChange(this.pos())));
+    }
+
     buildAspect() {
       const el = LT.el;
       const LH = [['Compacto', '1.45'], ['Normal', '1.7'], ['Amplio', '2']];

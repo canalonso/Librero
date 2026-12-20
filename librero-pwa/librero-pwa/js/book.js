@@ -46,8 +46,11 @@
         this.selText,
         el('button', { class: 'btn sm', type: 'button', onclick: () => this.fromSel('quote', true) }, 'Subrayar'),
         el('button', { class: 'btn sm', type: 'button', onclick: () => this.fromSel('quote', false) }, 'Anotar'),
-        el('button', { class: 'btn sm', type: 'button', onclick: () => this.fromSel('idea', false) }, 'Idea clave'));
-      this.reader.root.append(this.selbar);
+        el('button', { class: 'btn sm', type: 'button', onclick: () => this.fromSel('idea', false) }, 'Idea clave'),
+        el('button', { class: 'btn sm', type: 'button', onclick: () => this.openTranslate() }, 'Traducir'),
+        el('button', { class: 'btn sm', type: 'button', onclick: () => this.markFromSel() }, 'Capítulo'));
+      this.trbox = el('div', { class: 'trbox', hidden: true, role: 'dialog', 'aria-label': 'Traducción' });
+      this.reader.root.append(this.selbar, this.trbox);
 
       this.panes = el('div', { class: 'panes' },
         el('div', { class: 'pane pane-book' }, this.reader.root),
@@ -166,7 +169,9 @@
       if (!sel || sel.isCollapsed || !sel.rangeCount || !root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) { this.hideSel(); return; }
       const text = sel.toString().replace(/\s+/g, ' ').trim();
       if (text.length < 3) { this.hideSel(); return; }
-      this.sel = { text: text.slice(0, 1500), n: this.reader.n };
+      let frac;
+      try { if (this.reader.fracAtRange) frac = this.reader.fracAtRange(sel.getRangeAt(0)); } catch (e) { /* nada */ }
+      this.sel = { text: text.slice(0, 1500), n: this.reader.n, frac };
       this.selText.textContent = text.length > 90 ? text.slice(0, 90) + '…' : text;
       this.selbar.hidden = false;
     }
@@ -181,6 +186,65 @@
       if (instant) { this.panel.quickSave({ type, quote: s.text, n: s.n }); return; }
       this.showPane(1, true);
       this.panel.startNew({ type, quote: s.text, n: s.n });
+    }
+
+    /* Marcar el texto seleccionado como capítulo */
+    async markFromSel() {
+      const s = this.sel;
+      if (!s) return;
+      this.hideSel();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      const title = s.text.length > 90 ? s.text.slice(0, 90) + '…' : s.text;
+      const m = { title, n: s.n, quote: s.text.slice(0, 200) };
+      if (s.frac != null) m.frac = s.frac;
+      try { await LT.addMark(this.id, m); LT.toast('Capítulo marcado. Lo verás en el índice.'); } catch (e) { LT.toast('No se pudo marcar. ' + LT.errMsg(e), true); }
+    }
+
+    /* Traducción de la selección */
+    async openTranslate() {
+      const s = this.sel;
+      if (!s) return;
+      this.hideSel();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      const lang = this.book.lang;
+      const box = this.trbox;
+      let result = '';
+      const close = () => { box.hidden = true; };
+      const paint = (state, msg) => {
+        const src = s.text.length > 160 ? s.text.slice(0, 160) + '…' : s.text;
+        const kids = [el('div', { class: 'tr-h' }, el('strong', { text: 'Traducción' }), el('button', { class: 'ib', type: 'button', 'aria-label': 'Cerrar', onclick: close }, LT.icon('close', 18))),
+          el('p', { class: 'tr-src', text: src })];
+        if (state === 'loading') kids.push(el('p', { class: 'tr-res muted', text: 'Traduciendo…' }));
+        if (state === 'ok') kids.push(el('p', { class: 'tr-res', text: result }));
+        if (state === 'err') {
+          kids.push(el('p', { class: 'tr-res err', text: msg.message }));
+          if (msg.code === 'quota') {
+            const em = el('input', { type: 'email', placeholder: 'tu@correo.com', value: LT.getTransEmail(), 'aria-label': 'Correo para ampliar el límite' });
+            kids.push(el('p', { class: 'sub small', text: 'Con tu correo el límite diario sube mucho (es gratis):' }),
+              el('div', { class: 'tr-mail' }, em, el('button', { class: 'btn sm primary', type: 'button', onclick: () => { LT.setTransEmail(em.value.trim()); run(); } }, 'Reintentar')));
+          }
+        }
+        const acts = el('div', { class: 'tr-acts' });
+        if (state === 'ok') {
+          acts.append(
+            el('button', { class: 'btn sm primary', type: 'button', onclick: () => { close(); this.panel.quickSave({ type: 'quote', quote: s.text, n: s.n, translation: result }); } }, 'Guardar'),
+            el('button', { class: 'btn sm', type: 'button', onclick: () => { close(); this.showPane(1, true); this.panel.startNew({ type: 'quote', quote: s.text, n: s.n, translation: result }); } }, 'Editar…'),
+            el('button', { class: 'btn sm', type: 'button', onclick: () => { try { navigator.clipboard.writeText(result); LT.toast('Copiado'); } catch (e) { /* nada */ } } }, 'Copiar'));
+        }
+        acts.append(
+          el('a', { class: 'btn sm', href: LT.deeplUrl(s.text, lang), target: '_blank', rel: 'noopener noreferrer' }, 'DeepL'),
+          el('a', { class: 'btn sm', href: LT.googleUrl(s.text, lang), target: '_blank', rel: 'noopener noreferrer' }, 'Google'));
+        kids.push(acts);
+        box.replaceChildren(...kids);
+      };
+      const run = async () => {
+        paint('loading');
+        try { result = await LT.translate(s.text, lang); paint('ok'); } catch (e) { paint('err', e); }
+      };
+      box.hidden = false;
+      run();
     }
 
     /* Ajustes del libro */

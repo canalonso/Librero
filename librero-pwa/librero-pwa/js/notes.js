@@ -106,14 +106,14 @@
     async quickSave(o) {
       const now = Date.now();
       try {
-        await LT.store.saveNote({ id: LT.uid('n'), bookId: this.ctx.book.id, type: o.type || 'quote', quote: o.quote, text: '', translation: '', loc: { n: o.n }, createdAt: now, updatedAt: now });
-        LT.toast('Subrayado guardado');
+        await LT.store.saveNote({ id: LT.uid('n'), bookId: this.ctx.book.id, type: o.type || 'quote', quote: o.quote, text: '', translation: o.translation || '', loc: { n: o.n }, createdAt: now, updatedAt: now });
+        LT.toast(o.translation ? 'Guardado con traducción' : 'Subrayado guardado');
       } catch (e) { LT.toast('No se pudo guardar. ' + LT.errMsg(e), true); }
     }
 
     startNew(o) {
       o = o || {};
-      this.openEditor(null, { type: o.type || 'idea', quote: o.quote || '', text: '', translation: '', n: o.n || this.ctx.getLoc().n });
+      this.openEditor(null, { type: o.type || 'idea', quote: o.quote || '', text: '', translation: o.translation || '', n: o.n || this.ctx.getLoc().n });
     }
     startEdit(note) {
       this.openEditor(note.id, { type: note.type, quote: note.quote || '', text: note.text || '', translation: note.translation || '', n: (note.loc && note.loc.n) || 1 });
@@ -150,6 +150,16 @@
       const [qL, qT] = area('quote', 'ed-quote', 'Cita del libro', 3, 'Texto del libro (opcional)');
       const [tL, tT] = area('text', 'ed-text', 'Tu nota', 4, 'Qué significa para ti');
       const [rL, rT] = area('translation', 'ed-trans', 'Traducción', 3, 'La cita o la idea en español');
+
+      const trBtn = el('button', { class: 'btn sm', type: 'button', onclick: async () => {
+        const src = (f.quote || f.text || '').trim();
+        if (!src) { trStat.textContent = 'Escribe o pega primero la cita.'; return; }
+        trBtn.disabled = true; trStat.className = 'ed-status info'; trStat.textContent = 'Traduciendo…';
+        try { const t = await LT.translate(src, this.ctx.book.lang); rT.value = t; f.translation = t; mem(); trStat.textContent = ''; }
+        catch (e) { trStat.className = 'ed-status'; trStat.textContent = e.message; }
+        trBtn.disabled = false;
+      } }, 'Traducir la cita');
+      const trStat = el('p', { class: 'ed-status' });
 
       const total = this.ctx.total();
       const titles = this.ctx.chapterTitles();
@@ -195,7 +205,7 @@
 
       const node = el('form', { class: 'note editor', onsubmit: (e) => e.preventDefault() },
         el('p', { class: 'kicker', text: id ? 'Editar nota' : 'Nueva nota' }),
-        typeRow, qL, qT, tL, tT, rL, rT,
+        typeRow, qL, qT, tL, tT, rL, rT, trBtn, trStat,
         el('label', { for: 'ed-n' }, titles ? 'Capítulo' : 'Página'), locCtl,
         status, actions);
       this.editor = { id, node };

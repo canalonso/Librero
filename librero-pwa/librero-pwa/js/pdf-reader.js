@@ -59,6 +59,8 @@
       await this.goTo(startN || 1, { force: true, silent: true });
     }
 
+    goToMark(m) { this.goTo(m.n || 1); }
+
     async loadOutline() {
       this.outline = [];
       try {

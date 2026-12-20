@@ -1,9 +1,9 @@
 /* Service worker: guarda la app para abrirla sin conexión. Sube VERSION al publicar cambios. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'librero-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css',
-  'js/util.js', 'js/store.js', 'js/sync-ui.js', 'js/pdf-reader.js', 'js/epub.js', 'js/notes.js', 'js/book.js', 'js/app.js',
+  'js/util.js', 'js/store.js', 'js/sync-ui.js', 'js/marks.js', 'js/translate.js', 'js/pdf-reader.js', 'js/epub.js', 'js/notes.js', 'js/book.js', 'js/app.js',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/jszip.min.js', 'vendor/supabase.js',
   'fonts/hanken-grotesk-latin-400-normal.woff2', 'fonts/hanken-grotesk-latin-500-normal.woff2', 'fonts/hanken-grotesk-latin-600-normal.woff2', 'fonts/hanken-grotesk-latin-700-normal.woff2',
   'fonts/spectral-latin-400-normal.woff2', 'fonts/spectral-latin-400-italic.woff2', 'fonts/spectral-latin-600-normal.woff2', 'fonts/spectral-latin-600-italic.woff2',
