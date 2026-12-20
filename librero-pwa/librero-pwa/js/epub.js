@@ -137,8 +137,11 @@
       this.nextBtn = el('button', { class: 'ib', type: 'button', 'aria-label': 'Capítulo siguiente', onclick: () => this.goTo(this.n + 1) }, LT.icon('next', 22));
       this.bar = el('div', { class: 'reader-bar' }, this.prevBtn, this.select, this.nextBtn,
         el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Letra más pequeña', onclick: () => this.setSize(-1) }, 'A−'),
-        el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Letra más grande', onclick: () => this.setSize(1) }, 'A+'));
+        el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Letra más grande', onclick: () => this.setSize(1) }, 'A+'),
+        this.aspectBtn = el('button', { class: 'ib ib-text', type: 'button', 'aria-label': 'Interlineado y ancho', 'aria-expanded': 'false', onclick: () => this.toggleAspect() }, 'Aa'));
       this.root = el('div', { class: 'reader reader--epub' }, this.scroll, this.bar);
+      this.aspect = this.buildAspect();
+      this.root.insertBefore(this.aspect, this.bar);
       this.contentEl = this.article;
       let fs = 18;
       try { fs = parseInt(localStorage.getItem('lt-fs'), 10) || 18; } catch (e) { /* sin almacenamiento */ }
@@ -146,6 +149,34 @@
       this.root.style.setProperty('--epub-fs', fs + 'px');
       this.onScroll = LT.debounce(() => this.opts.onChange(this.pos()), 400);
       this.scroll.addEventListener('scroll', this.onScroll, { passive: true });
+    }
+
+    buildAspect() {
+      const el = LT.el;
+      const LH = [['Compacto', '1.45'], ['Normal', '1.7'], ['Amplio', '2']];
+      const W = [['Estrecho', '30rem'], ['Medio', '40rem'], ['Ancho', '52rem'], ['Todo', 'none']];
+      const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+      const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* nada */ } };
+      const group = (title, opts, key, varName, def) => {
+        let cur = get(key, def);
+        if (!opts.some((o) => o[1] === cur)) cur = def;
+        const btns = opts.map(([t, v]) => el('button', { type: 'button', 'aria-pressed': String(v === cur), onclick: () => {
+          btns.forEach((b, i) => b.setAttribute('aria-pressed', String(opts[i][1] === v)));
+          this.root.style.setProperty(varName, v);
+          set(key, v);
+        } }, t));
+        this.root.style.setProperty(varName, cur);
+        return [el('h3', { text: title }), el('div', { class: 'seg' }, ...btns)];
+      };
+      const box = el('div', { class: 'aspect', hidden: true, role: 'dialog', 'aria-label': 'Aspecto del texto' });
+      box.append(...group('Interlineado', LH, 'lt-lh', '--epub-lh', '1.7'), ...group('Ancho del texto', W, 'lt-w', '--epub-w', '40rem'));
+      return box;
+    }
+
+    toggleAspect() {
+      const show = this.aspect.hidden;
+      this.aspect.hidden = !show;
+      this.aspectBtn.setAttribute('aria-expanded', String(show));
     }
 
     setSize(d) {
