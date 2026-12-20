@@ -1,5 +1,5 @@
 /* Service worker: guarda la app para abrirla sin conexión. Sube VERSION al publicar cambios. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'librero-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css',
