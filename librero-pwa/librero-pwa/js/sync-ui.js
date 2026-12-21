@@ -20,6 +20,7 @@
     if (y.state === 'syncing') return { t: y.msg || 'Sincronizando…', cls: 'busy' };
     if (y.state === 'offline') return { t: y.pending ? 'Sin conexión · ' + y.pending + ' por enviar' : 'Sin conexión', cls: 'off' };
     if (y.state === 'error') return { t: 'Error al sincronizar', cls: 'bad' };
+    if (y.state === 'warn') return { t: 'Sincronizado, con avisos', cls: 'warn' };
     if (y.state === 'ok') return { t: y.pending ? y.pending + ' por enviar' : 'Sincronizado', cls: 'ok' };
     return { t: '…', cls: 'off' };
   };
@@ -64,7 +65,7 @@
         kids.push(
           el('p', { class: 'sub', text: 'Sesión: ' + (S.session.user.email || '') }),
           el('p', { text: l.t + (S.sync.state === 'ok' || S.sync.last ? ' · última vez ' + ago(S.sync.last) : '') }),
-          S.sync.state === 'error' ? el('p', { class: 'ed-status', text: S.sync.msg }) : null,
+          (S.sync.state === 'error' || S.sync.state === 'warn') ? el('p', { class: 'ed-status', text: S.sync.msg }) : null,
           el('div', { class: 'ed-actions' },
             el('button', { class: 'btn primary', type: 'button', onclick: () => S.syncNow() }, LT.icon('sync', 16), 'Sincronizar ahora'),
             el('button', { class: 'btn', type: 'button', onclick: async () => { await S.signOut(); } }, 'Cerrar sesión')),

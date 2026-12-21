@@ -22,12 +22,16 @@
   const done = (tx) => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
   function openDb() {
     return new Promise((res, rej) => {
-      const o = indexedDB.open('librero', 1);
-      o.onupgradeneeded = () => {
+      const o = indexedDB.open('librero', 2);
+      o.onupgradeneeded = (ev) => {
         const d = o.result;
-        NAMES.forEach((n) => d.createObjectStore(n, { keyPath: 'id' }));
-        d.createObjectStore('blobs', { keyPath: 'id' });
-        d.createObjectStore('meta', { keyPath: 'k' });
+        if (ev.oldVersion < 1) {
+          NAMES.forEach((n) => d.createObjectStore(n, { keyPath: 'id' }));
+          d.createObjectStore('blobs', { keyPath: 'id' });
+          d.createObjectStore('meta', { keyPath: 'k' });
+        }
+        const st = o.transaction.objectStore('blobs');
+        if (!st.indexNames.contains('synced')) st.createIndex('synced', 'synced');
       };
       o.onsuccess = () => res(o.result);
       o.onerror = () => rej(o.error);
@@ -38,6 +42,8 @@
   const idbDel = (store, k) => { const tx = idb.transaction(store, 'readwrite'); tx.objectStore(store).delete(k); return done(tx); };
   const idbGet = (store, k) => req(idb.transaction(store).objectStore(store).get(k));
   const idbAll = (store) => req(idb.transaction(store).objectStore(store).getAll());
+  const idbHas = async (store, k) => (await req(idb.transaction(store).objectStore(store).count(IDBKeyRange.only(k)))) > 0;
+  const unsyncedKeys = () => req(idb.transaction('blobs').objectStore('blobs').index('synced').getAllKeys(IDBKeyRange.only(0)));
   const getMeta = async (k, d) => { const r = await idbGet('meta', k); return r ? r.v : d; };
   const setMeta = (k, v) => idbPut('meta', { k, v });
 
@@ -129,7 +135,7 @@
     urls.set(id, u);
     return u;
   };
-  S.hasBlob = async (id) => !!(await idbGet('blobs', id));
+  S.hasBlob = (id) => idbHas('blobs', id);
   async function dropBlobs(ids) {
     const rm = await getMeta('rmBlobs', []);
     for (const id of ids) {
@@ -143,13 +149,16 @@
   S.deleteBlob = (id) => dropBlobs([id]);
 
   /* ---------- Sincronización con Supabase ---------- */
-  let client = null, timer = null, running = false, again = false, interval = null;
+  let client = null, timer = null, running = false, again = false, interval = null, runStart = 0;
+  const failures = new Map();   // id -> { at, msg } (archivos que no se pudieron subir)
+  const CHUNK = Math.max(1024, Number(CFG.CHUNK_BYTES) || 40 * 1024 * 1024);   // el plan gratuito admite 50 MB por archivo
+  const sizeMB = (n) => Math.round(n / 1048576) + ' MB';
   const setSync = (state, msg) => { S.sync.state = state; S.sync.msg = msg || ''; emit(); };
 
   async function countPending() {
     let n = 0;
     NAMES.forEach((k) => meta[k].forEach((m) => { if (m.dirty) n++; }));
-    try { n += (await idbAll('blobs')).filter((b) => !b.synced).length; } catch (e) { /* nada */ }
+    try { n += (await unsyncedKeys()).filter((k) => !failures.has(k)).length; } catch (e) { /* nada */ }
     S.sync.pending = n;
     emit();
   }
@@ -178,7 +187,14 @@
     clearTimeout(timer);
     timer = setTimeout(runSync, ms == null ? 1500 : ms);
   }
-  S.syncNow = () => { if (!client) return Promise.resolve(); clearTimeout(timer); return runSync(); };
+  S.syncNow = () => {
+    if (!client) return Promise.resolve();
+    clearTimeout(timer);
+    failures.clear();
+    if (running && Date.now() - runStart < 180000) { LT.toast('Ya se está sincronizando…'); again = true; return Promise.resolve(); }
+    running = false;
+    return runSync();
+  };
 
   S.signIn = async (email, password) => {
     if (!client) throw new Error('La sincronización no está configurada en esta copia de la app.');
@@ -187,13 +203,13 @@
     S.session = data.session;
     schedule(100);
   };
-  S.signOut = async () => { if (client) await client.auth.signOut(); S.session = null; setSync('signedout', 'Sin iniciar sesión'); };
+  S.signOut = async () => { if (client) await client.auth.signOut({ scope: 'local' }); S.session = null; setSync('signedout', 'Sin iniciar sesión'); };
 
   async function runSync() {
     if (!client || !S.session) return;
     if (!navigator.onLine) { setSync('offline', 'Sin conexión'); return; }
-    if (running) { again = true; return; }
-    running = true;
+    if (running && Date.now() - runStart < 180000) { again = true; return; }
+    running = true; runStart = Date.now();
     setSync('syncing', 'Sincronizando…');
     try {
       const uid = S.session.user.id;
@@ -205,11 +221,14 @@
       await countPending();
       S.sync.last = Date.now();
       await setMeta('lastSync', S.sync.last);
-      setSync('ok', '');
+      if (failures.size) {
+        const first = failures.values().next().value;
+        setSync('warn', (failures.size === 1 ? 'Un archivo no se pudo subir: ' : failures.size + ' archivos no se pudieron subir: ') + first.msg);
+      } else setSync('ok', '');
     } catch (e) {
       console.error('sync', e);
       const m = (e && (e.message || e.error_description)) || String(e);
-      if (!navigator.onLine || /fetch|network|Failed to|Load failed/i.test(m)) setSync('offline', 'Sin conexión');
+      if (!navigator.onLine || /^(TypeError: )?(Failed to fetch|NetworkError|Load failed)/i.test(m)) setSync('offline', 'Sin conexión');
       else if (/JWT|refresh|token/i.test(m)) setSync('signedout', 'La sesión caducó. Inicia sesión otra vez.');
       else setSync('error', m);
     } finally {
@@ -277,35 +296,85 @@
     }
   }
 
+  const bookTitleOf = (blobId) => {
+    for (const b of S.books.values()) if (bookBlobIds(b).includes(blobId)) return b.title;
+    return 'un libro';
+  };
+
   async function pushBlobs(uid) {
-    const todo = (await idbAll('blobs')).filter((b) => !b.synced);
+    const keys = (await unsyncedKeys()).filter((k) => { const f = failures.get(k); return !f || Date.now() - f.at > 600000; });
     let i = 0;
-    for (const b of todo) {
+    for (const key of keys) {
       i++;
-      setSync('syncing', 'Subiendo archivos (' + i + ' de ' + todo.length + ')…');
-      const { error } = await client.storage.from(BUCKET).upload(uid + '/' + b.id, b.blob, { upsert: true, contentType: b.type || 'application/octet-stream' });
-      if (error) throw error;
-      const cur = await idbGet('blobs', b.id);
-      if (cur) { cur.synced = 1; await idbPut('blobs', cur); }
+      const b = await idbGet('blobs', key);
+      if (!b) continue;
+      setSync('syncing', 'Subiendo archivos (' + i + ' de ' + keys.length + ')…');
+      try {
+        const size = b.blob.size;
+        if (size <= CHUNK) {
+          const { error } = await client.storage.from(BUCKET).upload(uid + '/' + b.id, b.blob, { upsert: true, contentType: b.type || 'application/octet-stream' });
+          if (error) throw error;
+        } else {
+          const parts = Math.ceil(size / CHUNK);
+          for (let p = 0; p < parts; p++) {
+            setSync('syncing', 'Subiendo «' + bookTitleOf(b.id) + '» (parte ' + (p + 1) + ' de ' + parts + ', ' + sizeMB(size) + ')…');
+            const { error } = await client.storage.from(BUCKET).upload(uid + '/' + b.id + '.p' + p, b.blob.slice(p * CHUNK, (p + 1) * CHUNK), { upsert: true, contentType: 'application/octet-stream' });
+            if (error) throw error;
+          }
+        }
+        const cur = await idbGet('blobs', b.id);
+        if (cur) { cur.synced = 1; await idbPut('blobs', cur); }
+        failures.delete(b.id);
+      } catch (e) {
+        const m = (e && (e.message || e.error)) || String(e);
+        if (!navigator.onLine || /^(TypeError: )?(Failed to fetch|NetworkError|Load failed)/i.test(m)) throw e;   // sin red: se reintenta entero
+        console.warn('subida', b.id, e);
+        failures.set(b.id, { at: Date.now(), msg: '«' + bookTitleOf(b.id) + '»: ' + m });
+      }
     }
+  }
+
+  /* Nombres de los objetos remotos de un archivo (entero o por partes) */
+  async function remoteNames(uid, id) {
+    const { data, error } = await client.storage.from(BUCKET).list(uid, { search: id, limit: 200 });
+    if (error) throw error;
+    return (data || []).map((o) => o.name).filter((n) => n === id || n.startsWith(id + '.p'));
   }
 
   async function removeRemoteBlobs(uid) {
     const rm = await getMeta('rmBlobs', []);
     if (!rm.length) return;
-    for (let i = 0; i < rm.length; i += 50) {
-      const { error } = await client.storage.from(BUCKET).remove(rm.slice(i, i + 50).map((id) => uid + '/' + id));
-      if (error) throw error;
+    for (const id of rm) {
+      const names = await remoteNames(uid, id);
+      if (names.length) {
+        const { error } = await client.storage.from(BUCKET).remove(names.map((n) => uid + '/' + n));
+        if (error) throw error;
+      }
     }
     await setMeta('rmBlobs', []);
   }
 
   async function downloadBlob(id) {
     const uid = S.session.user.id;
-    const { data, error } = await client.storage.from(BUCKET).download(uid + '/' + id);
-    if (error) throw error;
-    await idbPut('blobs', { id, blob: data, type: data.type, synced: 1 });
-    return data;
+    const names = await remoteNames(uid, id);
+    if (!names.length) throw new Error('El archivo no está en la nube todavía.');
+    let blob;
+    if (names.includes(id)) {
+      const { data, error } = await client.storage.from(BUCKET).download(uid + '/' + id);
+      if (error) throw error;
+      blob = data;
+    } else {
+      const parts = names.sort((a, b) => parseInt(a.split('.p')[1], 10) - parseInt(b.split('.p')[1], 10));
+      const got = [];
+      for (const n of parts) {
+        const { data, error } = await client.storage.from(BUCKET).download(uid + '/' + n);
+        if (error) throw error;
+        got.push(data);
+      }
+      blob = new Blob(got, { type: 'application/octet-stream' });
+    }
+    await idbPut('blobs', { id, blob, type: blob.type, synced: 1 });
+    return blob;
   }
 
   async function pullBlobs(uid) {
