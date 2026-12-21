@@ -8,7 +8,7 @@
     status: 'loading', error: null, assets: true,
     books: new Map(), notes: new Map(), progress: new Map(),
     session: null, configured: !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY),
-    sync: { state: 'off', msg: '', last: 0, pending: 0 }
+    sync: { state: 'off', msg: '', last: 0, pending: 0, waiting: 0 }
   });
   const meta = { books: new Map(), notes: new Map(), progress: new Map() }; // id -> {u, dirty, deleted}
   const listeners = new Set();
@@ -33,9 +33,16 @@
         const st = o.transaction.objectStore('blobs');
         if (!st.indexNames.contains('synced')) st.createIndex('synced', 'synced');
       };
-      o.onsuccess = () => res(o.result);
+      o.onsuccess = () => {
+        const d = o.result;
+        d.onversionchange = () => { d.close(); location.reload(); };   // otra ventana se está actualizando: cedemos el paso
+        res(d);
+      };
       o.onerror = () => rej(o.error);
-      o.onblocked = () => rej(new Error('La base de datos del navegador está bloqueada. Cierra otras pestañas de la app.'));
+      o.onblocked = () => {   // otra pestaña o ventana con la versión antigua sigue abierta: esperamos a que se cierre
+        const b = document.querySelector('.boot');
+        if (b) b.textContent = 'Cierra las demás pestañas o ventanas de la app para terminar de actualizarla…';
+      };
     });
   }
   const idbPut = (store, v) => { const tx = idb.transaction(store, 'readwrite'); tx.objectStore(store).put(v); return done(tx); };
@@ -214,8 +221,8 @@
     try {
       const uid = S.session.user.id;
       await pull(uid);
-      await pushRecords();
       await pushBlobs(uid);
+      await pushRecords();
       await removeRemoteBlobs(uid);
       await pullBlobs(uid);
       await countPending();
@@ -301,7 +308,21 @@
     return 'un libro';
   };
 
+  async function healBlobs(uid) {
+    // archivos marcados como subidos que en realidad no están en la nube: se vuelven a subir
+    let set;
+    try { set = await listRemote(uid); } catch (e) { return; }
+    for (const b of S.books.values()) {
+      for (const id of bookBlobIds(b)) {
+        if (!id || namesFor(set, id).length) continue;
+        const rec = await idbGet('blobs', id);
+        if (rec && rec.synced === 1) { rec.synced = 0; await idbPut('blobs', rec); }
+      }
+    }
+  }
+
   async function pushBlobs(uid) {
+    await healBlobs(uid);
     const keys = (await unsyncedKeys()).filter((k) => { const f = failures.get(k); return !f || Date.now() - f.at > 600000; });
     let i = 0;
     for (const key of keys) {
@@ -334,18 +355,26 @@
     }
   }
 
-  /* Nombres de los objetos remotos de un archivo (entero o por partes) */
-  async function remoteNames(uid, id) {
-    const { data, error } = await client.storage.from(BUCKET).list(uid, { search: id, limit: 200 });
-    if (error) throw error;
-    return (data || []).map((o) => o.name).filter((n) => n === id || n.startsWith(id + '.p'));
+  /* Lista de TODOS los objetos remotos (una sola consulta paginada por sincronización) */
+  async function listRemote(uid) {
+    const all = new Set();
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await client.storage.from(BUCKET).list(uid, { limit: 1000, offset: off, sortBy: { column: 'name', order: 'asc' } });
+      if (error) throw error;
+      for (const o of data || []) all.add(o.name);
+      if (!data || data.length < 1000) break;
+    }
+    return all;
   }
+  const namesFor = (set, id) => [...set].filter((n) => n === id || n.startsWith(id + '.p'));
+  async function remoteNames(uid, id) { return namesFor(await listRemote(uid), id); }
 
   async function removeRemoteBlobs(uid) {
     const rm = await getMeta('rmBlobs', []);
     if (!rm.length) return;
+    const set = await listRemote(uid);
     for (const id of rm) {
-      const names = await remoteNames(uid, id);
+      const names = namesFor(set, id);
       if (names.length) {
         const { error } = await client.storage.from(BUCKET).remove(names.map((n) => uid + '/' + n));
         if (error) throw error;
@@ -354,9 +383,9 @@
     await setMeta('rmBlobs', []);
   }
 
-  async function downloadBlob(id) {
+  async function downloadBlob(id, known) {
     const uid = S.session.user.id;
-    const names = await remoteNames(uid, id);
+    const names = known || await remoteNames(uid, id);
     if (!names.length) throw new Error('El archivo no está en la nube todavía.');
     let blob;
     if (names.includes(id)) {
@@ -382,12 +411,16 @@
     for (const b of S.books.values()) {
       for (const id of [b.assetId].concat(b.imageIds || [])) if (id && !(await S.hasBlob(id))) need.push({ id, book: b.title });
     }
-    let i = 0;
-    for (const n of need) {
+    if (!need.length) return;
+    const set = await listRemote(uid);                    // una sola consulta
+    const ready = need.filter((n) => namesFor(set, n.id).length);
+    S.sync.waiting = need.length - ready.length;          // aún no subidos desde el otro dispositivo
+    let i = 0, got = 0;
+    for (const n of ready) {
       i++;
-      setSync('syncing', 'Descargando «' + n.book + '» (' + i + ' de ' + need.length + ')…');
-      try { await downloadBlob(n.id); } catch (e) { console.warn('descarga', n.id, e); }
+      setSync('syncing', 'Descargando «' + n.book + '» (' + i + ' de ' + ready.length + ')…');
+      try { await downloadBlob(n.id, namesFor(set, n.id)); got++; } catch (e) { console.warn('descarga', n.id, e); }
     }
-    if (need.length) emit();
+    if (got) emit();
   }
 })();
